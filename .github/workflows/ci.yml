@@ -54,4 +54,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Validate docker-compose
-        run: docker compose -f docker-compose.yml config --quiet
+        # The compose file loads .env, which is not in the repository; use the
+        # example file, as a fresh clone would.
+        run: |
+          cp .env.example .env
+          docker compose -f docker-compose.yml config --quiet

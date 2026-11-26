@@ -16,7 +16,7 @@ LICENSE-ADDITIONAL-TERMS.md.
 If any of the thresholds below applies to a Licensee or its affiliates, the
 Licensee must EITHER (a) display prominent attribution as defined under
 "Attribution Path" below, OR (b) obtain a Commercial License by contacting
-licensing@anylegal.ai.
+team@anylegal.ai.
 
 **Threshold (a) — Law Firm or Legal Services Provider.** Licensee or its
 affiliates make this Software available to a law firm, alternative legal
@@ -72,7 +72,7 @@ abbreviations or acronyms in place of the full text.
 ## Commercial License
 
 Commercial Licenses are negotiated per deployment. To obtain one, contact
-licensing@anylegal.ai with your deployment details. A Commercial License
+team@anylegal.ai with your deployment details. A Commercial License
 removes the attribution requirement and is the only permitted path for
 Threshold (d) and for internal-only deployments above other thresholds.
 

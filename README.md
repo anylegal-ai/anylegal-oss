@@ -140,7 +140,7 @@ Tested on machines with 8 GB RAM and 4 vCPUs. The LibreOffice service is the hea
 
 Below the thresholds (any law firm or legal services provider with 2+ professionals, non-legal corporate >$3M revenue, individual >$500K practice revenue, or any managed-service offering): standard MIT — free commercial use, modification, redistribution, no royalties, no attribution required.
 
-Above the thresholds: either display "Powered by Anylegal.ai" attribution, OR obtain a Commercial License by contacting [licensing@anylegal.ai](mailto:licensing@anylegal.ai).
+Above the thresholds: either display "Powered by Anylegal.ai" attribution, OR obtain a Commercial License by contacting [team@anylegal.ai](mailto:team@anylegal.ai).
 
 Managed-service / hosted SaaS / third-party-resale: Commercial License required regardless of size — no attribution path. See [`LICENSE-ADDITIONAL-TERMS.md`](LICENSE-ADDITIONAL-TERMS.md) for full terms.
 
@@ -150,4 +150,4 @@ Managed-service / hosted SaaS / third-party-resale: Commercial License required 
 
 This is the open-source version of the production agent at <https://anylegal.ai>.
 
-For commercial licensing, partnership inquiries, or hosted-product trials, contact [licensing@anylegal.ai](mailto:licensing@anylegal.ai) or see <https://anylegal.ai>.
+For commercial licensing, partnership inquiries, or hosted-product trials, contact [team@anylegal.ai](mailto:team@anylegal.ai) or see <https://anylegal.ai>.
