@@ -25,11 +25,12 @@ cp .env.example .env
 # Edit .env and paste:
 #   OPENROUTER_API_KEY  (required — chat won't work without it)
 #
-#   SERPER_API_KEY  OR  BRAVE_SEARCH_API_KEY
+#   SERPER_API_KEY  OR  BRAVE_SEARCH_API_KEY  OR  KEENABLE_API_KEY
 #     (recommended — pick one. Without a search key the agent can't find
-#      sources to cite. Both have free tiers, no credit card:
-#        SERPER: https://serper.dev          (~2.5K queries/mo)
-#        Brave:  https://brave.com/search/api/ (2K queries/mo))
+#      sources to cite. All have free tiers, no credit card:
+#        SERPER:   https://serper.dev          (~2.5K queries/mo)
+#        Brave:    https://brave.com/search/api/ (2K queries/mo)
+#        Keenable: https://keenable.ai          (100K requests/mo))
 docker compose up
 ```
 
