@@ -9,6 +9,7 @@ Runs as a standalone container alongside DoclingService.
 """
 
 import os
+import shutil
 import subprocess
 import tempfile
 import logging
@@ -20,13 +21,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response, JSONResponse
 from pydantic import BaseModel
 
+import lockdown
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
 )
 logger = logging.getLogger(__name__)
 
-LIBREOFFICE_BIN = os.getenv("LIBREOFFICE_BIN", "libreoffice")
+LIBREOFFICE_BIN = lockdown.LIBREOFFICE_BIN
 
 
 def _check_libreoffice() -> bool:
@@ -49,14 +52,16 @@ app = FastAPI(
     version="1.0.0",
 )
 
-ALLOWED_ORIGINS = os.getenv("ALLOWED_ORIGINS", "*").split(",")
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=ALLOWED_ORIGINS if ALLOWED_ORIGINS != ["*"] else ["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# Only the backends call this service, server to server. Browsers get no
+# CORS access unless an operator names the origins explicitly.
+ALLOWED_ORIGINS = [o for o in os.getenv("ALLOWED_ORIGINS", "").split(",") if o and o != "*"]
+if ALLOWED_ORIGINS:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=ALLOWED_ORIGINS,
+        allow_methods=["POST", "GET"],
+        allow_headers=["*"],
+    )
 
 
 class HealthResponse(BaseModel):
@@ -86,6 +91,17 @@ OUTPUT_FORMATS = {
         "mime": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     },
 }
+
+
+def _require_filter(content: bytes, ext: str) -> str:
+    """The import filter for ext, or 415 when the bytes are another format."""
+    import_filter = lockdown.import_filter_for(content, ext)
+    if import_filter is None:
+        raise HTTPException(
+            status_code=415,
+            detail=f"File content is not a valid {ext} document",
+        )
+    return import_filter
 
 
 @app.post("/convert")
@@ -118,27 +134,28 @@ async def convert_document(
             detail=f"Unsupported output format: {format}. Supported: {', '.join(OUTPUT_FORMATS)}",
         )
 
+    content = await file.read()
+    import_filter = _require_filter(content, ext)
+
     try:
-        content = await file.read()
         logger.info(f"Converting {file.filename} ({len(content)} bytes) → {format}")
 
         with tempfile.TemporaryDirectory() as tmpdir:
-            input_path = Path(tmpdir) / f"input{ext}"
+            scratch = Path(tmpdir)
+            input_path = scratch / f"input{ext}"
             input_path.write_bytes(content)
 
-            result = subprocess.run(
+            result = lockdown.run_soffice(
                 [
-                    LIBREOFFICE_BIN,
-                    "--headless",
-                    "--norestore",
+                    f"--infilter={import_filter}",
                     "--convert-to",
                     format,
                     "--outdir",
                     tmpdir,
                     str(input_path),
                 ],
-                capture_output=True,
-                text=True,
+                scratch,
+                lockdown.convert_profile(scratch),
                 timeout=120,
             )
 
@@ -201,8 +218,10 @@ async def convert_document(
 # ---------------------------------------------------------------------------
 
 
-LIBREOFFICE_PROFILE = "/tmp/libreoffice_docx_profile"
-MACRO_DIR = f"{LIBREOFFICE_PROFILE}/user/basic/Standard"
+# Seeded once, then copied into each run's scratch directory, so no run
+# sees another run's macro or settings.
+MACRO_TEMPLATE = Path(os.getenv("MACRO_TEMPLATE_DIR", "/tmp/libreoffice_macro_template"))
+DOCX_FILTER = lockdown.IMPORT_FILTERS[".docx"]
 
 
 # Single Basic module with both Accept and Reject subs. LibreOffice seeds the
@@ -234,61 +253,35 @@ ACCEPT_CHANGES_MACRO = """<?xml version="1.0" encoding="UTF-8"?>
 </script:module>"""
 
 
-_MACRO_INSTALLED = False
+def _macro_template() -> Path:
+    """The seeded macro profile template, created on first use."""
+    marker = MACRO_TEMPLATE / "user" / "basic" / "Standard" / "script.xlb"
+    if marker.exists():
+        return MACRO_TEMPLATE
+    shutil.rmtree(MACRO_TEMPLATE, ignore_errors=True)
+    with tempfile.TemporaryDirectory() as tmpdir:
+        lockdown.seed_macro_template(MACRO_TEMPLATE, Path(tmpdir))
+    if not marker.exists():
+        raise HTTPException(status_code=500, detail="Failed to prepare LibreOffice macro profile")
+    logger.info(f"Seeded macro profile template at {MACRO_TEMPLATE}")
+    return MACRO_TEMPLATE
 
 
-def _install_macro() -> bool:
-    """Idempotently write the macro into the LibreOffice user profile.
-
-    If the profile doesn't exist, seed it first by running soffice with
-    ``--terminate_after_init`` so LibreOffice scaffolds the Standard
-    library structure. Then drop Module1.xba in place. Without the first-
-    run init, a hand-created ``user/basic/Standard/`` isn't registered and
-    the ``vnd.sun.star.script:Standard.Module1.X`` URL silently resolves
-    to nothing.
-    """
-    global _MACRO_INSTALLED
-    if _MACRO_INSTALLED:
-        return True
-    try:
-        macro_dir = Path(MACRO_DIR)
-        if not macro_dir.exists():
-            subprocess.run(
-                [
-                    LIBREOFFICE_BIN,
-                    "--headless",
-                    f"-env:UserInstallation=file://{LIBREOFFICE_PROFILE}",
-                    "--terminate_after_init",
-                ],
-                capture_output=True,
-                timeout=30,
-                check=False,
-            )
-            macro_dir.mkdir(parents=True, exist_ok=True)
-
-        (macro_dir / "Module1.xba").write_text(ACCEPT_CHANGES_MACRO)
-        _MACRO_INSTALLED = True
-        logger.info(f"Installed tracked-changes macro into {MACRO_DIR}")
-        return True
-    except Exception as e:
-        logger.error(f"Failed to install macro: {e}")
-        return False
-
-
-def _run_macro(input_path: Path, macro_name: str) -> subprocess.CompletedProcess:
-    """Run a UNO macro against a file via LibreOffice headless.
-
-    macro_name: "AcceptAllTrackedChanges" | "RejectAllTrackedChanges".
-    """
-    cmd = [
-        LIBREOFFICE_BIN,
-        "--headless",
-        f"-env:UserInstallation=file://{LIBREOFFICE_PROFILE}",
-        "--norestore",
-        f"vnd.sun.star.script:Standard.Module1.{macro_name}?language=Basic&location=application",
-        str(input_path.absolute()),
-    ]
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+def _run_macro(
+    scratch: Path, module_xml: str, macro_name: str, document: Path
+) -> subprocess.CompletedProcess:
+    """Run one of our Basic macros against document in a fresh profile."""
+    profile = lockdown.macro_profile(scratch, _macro_template(), module_xml)
+    return lockdown.run_soffice(
+        [
+            f"--infilter={DOCX_FILTER}",
+            f"vnd.sun.star.script:Standard.Module1.{macro_name}?language=Basic&location=application",
+            str(document.absolute()),
+        ],
+        scratch,
+        profile,
+        timeout=120,
+    )
 
 
 async def _apply_tracked_change_op(file: UploadFile, macro_name: str) -> Response:
@@ -302,20 +295,19 @@ async def _apply_tracked_change_op(file: UploadFile, macro_name: str) -> Respons
             detail=f"Only .docx supported for tracked-changes ops, got {ext}",
         )
 
-    if not _install_macro():
-        raise HTTPException(status_code=500, detail="Failed to install LibreOffice macro")
-
     content = await file.read()
+    _require_filter(content, ext)
     logger.info(
         f"tracked-changes/{macro_name}: {file.filename} ({len(content)} bytes)"
     )
 
     with tempfile.TemporaryDirectory() as tmpdir:
-        input_path = Path(tmpdir) / f"input{ext}"
+        scratch = Path(tmpdir)
+        input_path = scratch / f"input{ext}"
         input_path.write_bytes(content)
 
         try:
-            result = _run_macro(input_path, macro_name)
+            result = _run_macro(scratch, ACCEPT_CHANGES_MACRO, macro_name, input_path)
         except subprocess.TimeoutExpired:
             raise HTTPException(status_code=504, detail="Macro execution timed out")
 
@@ -406,43 +398,6 @@ COMPARE_MACRO_TEMPLATE = """<?xml version="1.0" encoding="UTF-8"?>
 </script:module>"""
 
 
-def _install_compare_macro(second_file_path: Path) -> bool:
-    """Install the compare macro with the second file's URL baked in.
-
-    The macro runs against file1 (passed as ThisComponent on the soffice
-    command line) and dispatches CompareDocuments with file2's URL as
-    the comparison source.
-    """
-    try:
-        # Ensure the profile + Standard library are scaffolded.
-        macro_dir = Path(MACRO_DIR)
-        if not macro_dir.exists():
-            subprocess.run(
-                [
-                    LIBREOFFICE_BIN,
-                    "--headless",
-                    f"-env:UserInstallation=file://{LIBREOFFICE_PROFILE}",
-                    "--terminate_after_init",
-                ],
-                capture_output=True,
-                timeout=30,
-                check=False,
-            )
-            macro_dir.mkdir(parents=True, exist_ok=True)
-
-        second_url = "file://" + str(second_file_path.absolute())
-        macro_xml = COMPARE_MACRO_TEMPLATE.replace("__SECOND_FILE_URL__", second_url)
-        (macro_dir / "Module1.xba").write_text(macro_xml)
-        # Force reinstall on next accept/reject call so the macro reverts.
-        global _MACRO_INSTALLED
-        _MACRO_INSTALLED = False
-        logger.info(f"Installed compare macro pointing at {second_url}")
-        return True
-    except Exception as e:
-        logger.error(f"Failed to install compare macro: {e}")
-        return False
-
-
 @app.post("/compare")
 async def compare_documents(
     file1: UploadFile = File(..., description="Baseline document (before)"),
@@ -467,30 +422,31 @@ async def compare_documents(
 
     content1 = await file1.read()
     content2 = await file2.read()
+    _require_filter(content1, ".docx")
+    _require_filter(content2, ".docx")
     logger.info(
         f"compare: file1={file1.filename} ({len(content1)} bytes), "
         f"file2={file2.filename} ({len(content2)} bytes)"
     )
 
     with tempfile.TemporaryDirectory() as tmpdir:
-        path1 = Path(tmpdir) / "before.docx"
-        path2 = Path(tmpdir) / "after.docx"
+        # LibreOffice .uno:CompareDocuments contract: the document opened as
+        # ThisComponent is treated as MODIFIED, the file passed via URL arg is
+        # treated as ORIGINAL. Resulting redlines show how to get from
+        # ORIGINAL → MODIFIED. To match the FastAPI contract (file1=before,
+        # file2=after, redline shows file2's diffs from file1), load file2 as
+        # ThisComponent and pass file1 as the URL arg.
+        scratch = Path(tmpdir)
+        path1 = scratch / "before.docx"
+        path2 = scratch / "after.docx"
         path1.write_bytes(content1)
         path2.write_bytes(content2)
 
-        if not _install_compare_macro(path2):
-            raise HTTPException(status_code=500, detail="Failed to install compare macro")
-
-        cmd = [
-            LIBREOFFICE_BIN,
-            "--headless",
-            f"-env:UserInstallation=file://{LIBREOFFICE_PROFILE}",
-            "--norestore",
-            "vnd.sun.star.script:Standard.Module1.CompareWithSecondFile?language=Basic&location=application",
-            str(path1.absolute()),
-        ]
+        module_xml = COMPARE_MACRO_TEMPLATE.replace(
+            "__SECOND_FILE_URL__", path1.absolute().as_uri()
+        )
         try:
-            result = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+            result = _run_macro(scratch, module_xml, "CompareWithSecondFile", path2)
         except subprocess.TimeoutExpired:
             raise HTTPException(status_code=504, detail="Compare timed out")
 
@@ -504,13 +460,13 @@ async def compare_documents(
                 detail=f"Compare failed: {result.stderr[:500]}",
             )
 
-        if not path1.exists():
+        if not path2.exists():
             raise HTTPException(
                 status_code=500,
                 detail="Output missing after compare macro",
             )
 
-        out_bytes = path1.read_bytes()
+        out_bytes = path2.read_bytes()
         out_name = f"{Path(file1.filename).stem}_vs_{Path(file2.filename).stem}_redlined.docx"
         logger.info(f"compare ok: {out_name} ({len(out_bytes)} bytes)")
 

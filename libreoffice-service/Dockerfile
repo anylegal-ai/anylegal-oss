@@ -1,6 +1,10 @@
-FROM python:3.12-slim-bookworm
+# Debian 13 (trixie). Debian 12's LibreOffice 7.4.7 has CVE-2026-63278 (a
+# document link expands environment variables into a URL LibreOffice fetches)
+# and no fixed Debian 12 package exists. The first trixie fix is DSA-6512-1;
+# the build fails below if the installed libreoffice-core is older.
+FROM python:3.12-slim-trixie
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
         tini \
         libreoffice-core \
         libreoffice-writer \
@@ -10,15 +14,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         fonts-dejavu \
         fonts-liberation \
         fonts-noto-cjk \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libreoffice-core)" ge '4:25.2.3-2+deb13u7' \
+    || { echo "libreoffice-core $(dpkg-query -W -f='${Version}' libreoffice-core) lacks the CVE-2026-63278 fix" >&2; exit 1; } \
     && rm -rf /var/lib/apt/lists/*
 
-RUN useradd --create-home --shell /bin/bash appuser
+RUN useradd --create-home --shell /usr/sbin/nologin appuser
 WORKDIR /app
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY main.py .
+COPY main.py lockdown.py ./
 
 ENV PORT=8002 HOST=0.0.0.0 ENV=production PYTHONUNBUFFERED=1
 EXPOSE 8002
