@@ -245,10 +245,11 @@ async def web_search(
     **kwargs
 ) -> Dict[str, Any]:
     """
-    Search the web through the configured search provider (SERPER or Brave).
+    Search the web through the configured search provider (SERPER, Brave or Keenable).
 
-    Provider is auto-resolved from API keys (`SERPER_API_KEY` / `BRAVE_SEARCH_API_KEY`),
-    or pinned via `SEARCH_PROVIDER=serper|brave`. See _search_providers.py.
+    Provider is auto-resolved from API keys (`SERPER_API_KEY` / `BRAVE_SEARCH_API_KEY` /
+    `KEENABLE_API_KEY`), or pinned via `SEARCH_PROVIDER=serper|brave|keenable`.
+    See _search_providers.py.
 
     Args:
         query: Search query
@@ -264,7 +265,8 @@ async def web_search(
             "success": False,
             "error": (
                 "Web search not configured. Set SERPER_API_KEY (https://serper.dev) "
-                "or BRAVE_SEARCH_API_KEY (https://brave.com/search/api/), then recreate "
+                "or BRAVE_SEARCH_API_KEY (https://brave.com/search/api/) "
+                "or KEENABLE_API_KEY (https://keenable.ai), then recreate "
                 "the backend container."
             ),
             "fallback": "Consider using web_fetch with specific URLs instead.",

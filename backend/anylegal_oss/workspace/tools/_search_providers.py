@@ -1,14 +1,16 @@
 """
 Pluggable web-search provider abstraction for `web_search`.
 
-Two providers ship with OSS — pick one by setting an API key (and optionally
-`SEARCH_PROVIDER=serper|brave` to force a choice when both keys are present):
+Three providers ship with OSS — pick one by setting an API key (and optionally
+`SEARCH_PROVIDER=serper|brave|keenable` to force a choice when several keys are present):
 
   - SERPER     (https://serper.dev)  → SERPER_API_KEY        (free tier ~2.5K/mo)
   - Brave      (https://brave.com/search/api/) → BRAVE_SEARCH_API_KEY  (free tier 2K/mo)
+  - Keenable   (https://keenable.ai) → KEENABLE_API_KEY      (free tier 100K/mo)
 
 Auto-resolution order: explicit `SEARCH_PROVIDER` → SERPER if its key is set →
-Brave if its key is set → None (caller surfaces "not configured" to the agent).
+Brave if its key is set → Keenable if its key is set → None (caller surfaces
+"not configured" to the agent).
 
 Each provider returns the same normalized shape:
 
@@ -16,7 +18,7 @@ Each provider returns the same normalized shape:
         "success": bool,
         "results": [{"title", "url", "description", "source", "position"?}],
         "error":   str,    # only when success=False
-        "provider": str,   # "serper" | "brave"
+        "provider": str,   # "serper" | "brave" | "keenable"
     }
 
 Adding a third provider (Tavily, Google CSE, You.com, etc.) is one new class
@@ -346,10 +348,61 @@ class BraveProvider:
             return {"success": False, "provider": self.name, "error": f"Brave call failed: {e}", "results": []}
 
 
+class KeenableProvider:
+    """Keenable Search API (https://docs.keenable.ai).
+
+    Free tier: 100K requests/mo with an API key (no card); $4 per 1K after that.
+    Keenable has no country/language parameters, so `locale` is not sent; the
+    jurisdiction is still part of the query text built by `web_search`.
+    """
+    name = "keenable"
+    _ENDPOINT = "https://api.keenable.ai/v1/search"
+    _MAX_COUNT = 50  # Keenable caps max_results at 50
+
+    def is_configured(self) -> bool:
+        return bool(os.getenv("KEENABLE_API_KEY"))
+
+    async def search(self, query, locale, count):
+        api_key = os.getenv("KEENABLE_API_KEY", "")
+        payload: Dict[str, Any] = {"query": query, "max_results": min(count, self._MAX_COUNT)}
+
+        try:
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                resp = await client.post(
+                    self._ENDPOINT,
+                    json=payload,
+                    headers={"X-API-Key": api_key, "Content-Type": "application/json"},
+                )
+            if resp.status_code != 200:
+                logger.error(f"[keenable] {resp.status_code}: {resp.text[:300]}")
+                return {
+                    "success": False,
+                    "provider": self.name,
+                    "error": f"Keenable returned status {resp.status_code}",
+                    "results": [],
+                }
+            data = resp.json()
+            results: List[Dict[str, Any]] = []
+            for idx, item in enumerate(data.get("results") or [], start=1):
+                results.append({
+                    "title": item.get("title", ""),
+                    "url": item.get("url", ""),
+                    "description": item.get("snippet", "") or "",
+                    "position": idx,
+                    "source": "organic",
+                })
+            return {"success": True, "provider": self.name, "results": results[:count]}
+        except httpx.TimeoutException:
+            return {"success": False, "provider": self.name, "error": "Search request timed out", "results": []}
+        except Exception as e:
+            logger.error(f"[keenable] unexpected: {e}")
+            return {"success": False, "provider": self.name, "error": f"Keenable call failed: {e}", "results": []}
+
+
 # Registry order is the auto-resolution preference: SERPER first (preserves
 # the existing default for installs that already have only SERPER set), Brave
-# second, future providers append.
-_PROVIDER_REGISTRY: List[SearchProvider] = [SerperProvider(), BraveProvider()]
+# second, Keenable third, future providers append.
+_PROVIDER_REGISTRY: List[SearchProvider] = [SerperProvider(), BraveProvider(), KeenableProvider()]
 
 
 def resolve_provider() -> Optional[SearchProvider]:
