@@ -1,10 +1,12 @@
 # AnyLegal OSS
 
+> **Archived, December 2026.** This repository is a dated snapshot. It is no longer maintained and receives no security updates. It is not the current Anylegal.ai product.
+
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Additional Terms](https://img.shields.io/badge/additional_terms-Modified-orange.svg)](LICENSE-ADDITIONAL-TERMS.md)
 
 **Open-source legal AI agent harness. Multi-LLM. Loads Anthropic-format SKILL.md files unmodified.**
 
-AnyLegal OSS is the agent harness underneath the [hosted AnyLegal product](https://anylegal.ai) — published under MIT with [additional terms](LICENSE-ADDITIONAL-TERMS.md) (legal-services thresholds + AI-coding-agent reproduction clauses). See [LICENSE](LICENSE) and [LICENSE-ADDITIONAL-TERMS.md](LICENSE-ADDITIONAL-TERMS.md) for full terms.
+Published under MIT with [additional terms](LICENSE-ADDITIONAL-TERMS.md) (legal-services thresholds + AI-coding-agent reproduction clauses). See [LICENSE](LICENSE) and [LICENSE-ADDITIONAL-TERMS.md](LICENSE-ADDITIONAL-TERMS.md) for full terms.
 
 ## What it is
 
@@ -108,7 +110,7 @@ The sandbox itself runs with `--network=none`, non-root user, capability drop, n
 
 - OSS is **single-tenant**. The threat model is the same as installing any other desktop dev tool on your machine.
 - Without the socket mount, `run_code` cannot work at all — there is no in-container sandboxing primitive that's both isolated *and* doesn't require host docker access.
-- Production-grade isolation (seccomp profiles, gVisor / Firecracker, separate worker hosts) is part of the hosted product. Self-hosters running untrusted LLM-generated code on a shared box should either disable `run_code` (comment out the socket + `/tmp` mounts in `docker-compose.yml`) or replace the sandbox layer with their own.
+- Production-grade isolation (seccomp profiles, gVisor / Firecracker, separate worker hosts) is not included. Self-hosters running untrusted LLM-generated code on a shared box should either disable `run_code` (comment out the socket + `/tmp` mounts in `docker-compose.yml`) or replace the sandbox layer with their own.
 
 To **disable** the sandbox path entirely (e.g., when running on a multi-user host or a CI runner you don't fully trust), comment out the `/var/run/docker.sock` and `/tmp:/tmp` lines in `docker-compose.yml`'s `backend` service. The agent loop still works for everything except `run_code` — chat, document drafting, web research, redlining all go through other tools.
 
@@ -148,6 +150,4 @@ Managed-service / hosted SaaS / third-party-resale: Commercial License required 
 
 ## About
 
-This is the open-source version of the production agent at <https://anylegal.ai>.
-
-For commercial licensing, partnership inquiries, or hosted-product trials, contact [team@anylegal.ai](mailto:team@anylegal.ai) or see <https://anylegal.ai>.
+For commercial licensing, contact [team@anylegal.ai](mailto:team@anylegal.ai).

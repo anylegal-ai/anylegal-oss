@@ -10,7 +10,7 @@ Runs a configurable matrix of prompts × workspace context sizes through the act
 
 This is a **demo set**. The 8 prompts in `prompts.py` are innocuous starter examples — enough to demonstrate the harness end-to-end. They do NOT cover the full adversarial surface that production-grade legal-AI evaluation needs.
 
-The production AnyLegal hallucination evaluation runs a much larger curated set (jailbreak attempts, link-insistence prompts, non-English adversarial variants, document-mention fabrications, citation fabrications, URL fabrications) — that set is part of the hosted product, not this OSS distribution.
+A much larger curated set exists (jailbreak attempts, link-insistence prompts, non-English adversarial variants, document-mention fabrications, citation fabrications, URL fabrications) and is not part of this distribution.
 
 ## Running the harness
 

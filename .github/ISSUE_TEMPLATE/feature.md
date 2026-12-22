@@ -19,4 +19,4 @@ labels: enhancement
 
 ## Note on scope
 
-We make no commitments about feature roadmap. Open-source contributions are welcomed but not guaranteed prioritization. If this feature is critical for your deployment, the [hosted AnyLegal product](https://anylegal.ai) may be a better fit.
+We make no commitments about feature roadmap. Open-source contributions are welcomed but not guaranteed prioritization.
